@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<launch>
+
+	<node pkg="airo_trajectory" type="example_mission_node" name="example_mission_node" output="screen"></node>
+
+</launch>

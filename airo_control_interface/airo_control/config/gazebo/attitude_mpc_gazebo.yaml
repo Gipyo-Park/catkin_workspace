@@ -1,0 +1,27 @@
+# 예상되는 내용:
+pub_debug: true
+max_torque_x: 5.0
+max_torque_y: 5.0
+max_torque_z: 5.0
+
+# costs
+diag_cost_x: # phi,theta,psi,p,q,r
+  - 1.0
+  - 1.0
+  - 1.0
+  - 1.0
+  - 1.0
+  - 1.0
+
+diag_cost_u: # tau_x, tau_y, tau_z
+  - 100.0
+  - 100.0
+  - 100.0
+
+diag_cost_xn:
+  - 100.0
+  - 100.0
+  - 100.0
+  - 100.0
+  - 100.0
+  - 100.0
