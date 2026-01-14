@@ -47,11 +47,13 @@ ATTITUDE_MPC::~ATTITUDE_MPC()
 
 // [핵심] 자세 제어 메인 솔버 함수
 /**
- * @brief [핵심] 자세 MPC 솔버 함수
+ * @brief [핵심] 자세 MPC 솔버 함수, 이 솔버는 데이터를 NEU를 주면 NEU 모델이 되고, NED 데이터를 주면 NED 모델이 된다.
+ * NEU 쿼터니언과 NED 쿼터니언 값은 다르다.
+ * 입력을 변환하지 않고 일관되게 NEU로 처리한 뒤, 출력(토크)만 NED에 맞게 반전(-1) 시켰으므로 정상 작동
  *
- * @param pose 현재 드론 자세 (쿼터니언)
+ * @param pose 현재 드론 자세 (NEU 쿼터니언)
  * @param twist 현재 각속도 (body frame)
- * @param attitude_ref 위치 MPC가 계산한 목표 자세, sequence로 온게 아닌다. 단일 값으로 받는다
+ * @param attitude_ref 위치 MPC가 계산한 목표 자세(NEU 쿼터니언), sequence로 온게 아닌다. 단일 값으로 받는다
  * @return mavros_msgs::ActuatorControl 최적 토크 명령 [τx, τy, τz, thrust]
  *
  * 알고리즘:
@@ -64,7 +66,7 @@ ATTITUDE_MPC::~ATTITUDE_MPC()
 mavros_msgs::ActuatorControl ATTITUDE_MPC::solve(const geometry_msgs::PoseStamped &pose, const geometry_msgs::TwistStamped &twist, const mavros_msgs::AttitudeTarget &attitude_ref)
 {
     // 1. 목표값(Reference) 설정
-    // 쿼터니언 → 오일러각 (Roll, Pitch, Yaw)
+    // NEU 쿼터니언 → NEU 오일러각 (Roll, Pitch, Yaw)
     Eigen::Vector3d ref_euler = q2rpy(attitude_ref.orientation);
 
     // ========== 중간 스텝 목표값 설정 (k=0~N-1) ==========
@@ -104,6 +106,7 @@ mavros_msgs::ActuatorControl ATTITUDE_MPC::solve(const geometry_msgs::PoseStampe
 
     // ========== 초기 상태 설정 ==========
     // 2. 초기 상태(Initial State) 설정
+    // NEU 쿼터니언 자세 → NEU 오일러각 (Roll, Pitch, Yaw)
     Eigen::Vector3d current_euler = q2rpy(pose.pose.orientation);
     acados_in.x0[SystemStates::phi] = current_euler.x(); // current Roll (body frame)
     acados_in.x0[SystemStates::theta] = current_euler.y(); // current Pitch
@@ -170,6 +173,8 @@ mavros_msgs::ActuatorControl ATTITUDE_MPC::solve(const geometry_msgs::PoseStampe
 
     // ========== ActuatorControl 메시지 생성 ==========
     // 5. 최종 토크 명령 생성 및 반환
+    // NEU로 계산되었으니깐 출력값도 NEU에 맞게 torque가 생성되었다.
+    // 그래서 NEU 토크 명령을 NED 토크 명령으로 바꾸기 위해 -1을 곱했다
     mavros_msgs::ActuatorControl torque_cmd;
     torque_cmd.controls[0] = acados_out.u0[ControlInputs::torque_x]; // roll torque τx
     torque_cmd.controls[1] = -1 * acados_out.u0[ControlInputs::torque_y]; // pitch torque τy

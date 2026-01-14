@@ -4,25 +4,110 @@ AIRO_TRAJECTORY_SERVER::AIRO_TRAJECTORY_SERVER(ros::NodeHandle& nh){
     nh.getParam("airo_control_node/fsm/pose_topic",POSE_TOPIC);
     nh.getParam("airo_control_node/fsm/twist_topic",TWIST_TOPIC);
     nh.getParam("airo_control_node/fsm/controller_type",CONTROLLER_TYPE);
+    nh.getParam("airo_control_node/fsm/use_attitude_controller", USE_ATTITUDE_CONTROLLER); // ✅ 추가
     nh.getParam("/file_trajectory_node/result_save",RESULT_SAVE);
     nh.getParam("airo_control_node/fsm/fsm_frequency",FSM_FREQUENCY);
     local_pose_sub = nh.subscribe<geometry_msgs::PoseStamped>(POSE_TOPIC,5,&AIRO_TRAJECTORY_SERVER::pose_cb,this);
     local_twist_sub = nh.subscribe<geometry_msgs::TwistStamped>(TWIST_TOPIC,5,&AIRO_TRAJECTORY_SERVER::twist_cb,this);
     fsm_info_sub = nh.subscribe<airo_message::FSMInfo>("/airo_control/fsm_info",1,&AIRO_TRAJECTORY_SERVER::fsm_info_cb,this);
-    attitude_target_sub = nh.subscribe<mavros_msgs::AttitudeTarget>("/mavros/setpoint_raw/attitude",5,&AIRO_TRAJECTORY_SERVER::attitude_target_cb,this);
+    
+    // 제어기 타입에 따른 구독 설정
+    if (CONTROLLER_TYPE == "cascaded_mpc_v2") {
+        // 경우 3: ActuatorControl + AttitudeTarget 둘 다 필요
+        // ActuatorControl: Inner MPC 출력 (T, τx, τy, τz)
+        // AttitudeTarget: Outer MPC 출력 (φ_cmd, θ_cmd, ψ_cmd) - 로깅용
+        actuator_control_sub = nh.subscribe<mavros_msgs::ActuatorControl>("/mavros/actuator_control",5,&AIRO_TRAJECTORY_SERVER::actuator_control_cb,this);
+        attitude_target_sub = nh.subscribe<mavros_msgs::AttitudeTarget>("/airo_control/position_xy_mpc/attitude_target",5,&AIRO_TRAJECTORY_SERVER::attitude_target_cb,this);
+    }
+    else if (CONTROLLER_TYPE == "unified_mpc" || USE_ATTITUDE_CONTROLLER) {
+        // 경우 1, 경우 2-2: ActuatorControl만 필요
+        actuator_control_sub = nh.subscribe<mavros_msgs::ActuatorControl>("/mavros/actuator_control",5,&AIRO_TRAJECTORY_SERVER::actuator_control_cb,this);
+    }
+    else {
+        // 경우 2-1: AttitudeTarget만 필요
+        attitude_target_sub = nh.subscribe<mavros_msgs::AttitudeTarget>("/mavros/setpoint_raw/attitude",5,&AIRO_TRAJECTORY_SERVER::attitude_target_cb,this);
+    }
+    
     battery_sub = nh.subscribe<sensor_msgs::BatteryState>("/mavros/battery",1,&AIRO_TRAJECTORY_SERVER::battery_cb,this);
     command_pub = nh.advertise<airo_message::ReferenceStamped>("/airo_control/setpoint",1);
     command_preview_pub = nh.advertise<airo_message::ReferencePreview>("/airo_control/setpoint_preview",1);
     takeoff_land_pub = nh.advertise<airo_message::TakeoffLandTrigger>("/airo_control/takeoff_land_trigger",1);
-    if (CONTROLLER_TYPE == "mpc"){
-        nh.getParam("airo_control_node/mpc/enable_preview",mpc_enable_preview);
-        if (mpc_enable_preview){
+    if (CONTROLLER_TYPE == "unified_mpc")
+    {
+        // ========== Unified MPC 모드 ==========
+        ROS_INFO("[AIRo Trajectory] Unified MPC mode detected");
+        nh.getParam("airo_control_node/unified_mpc/enable_preview", mpc_enable_preview);
+        if (mpc_enable_preview)
+        {
             use_preview = true;
         }
-        nh.getParam("airo_control_node/mpc/pub_debug",PUB_DEBUG);
-        if (PUB_DEBUG){
-            mpc_debug_sub = nh.subscribe<std_msgs::Float64MultiArray>("/airo_control/mpc/debug",1,&AIRO_TRAJECTORY_SERVER::mpc_debug_cb,this);
-            debug_msg.resize(preview_size+3);
+        nh.getParam("airo_control_node/unified_mpc/pub_debug", PUB_DEBUG);
+        if (PUB_DEBUG)
+        {
+            mpc_debug_sub = nh.subscribe<std_msgs::Float64MultiArray>(
+                "/airo_control/unified_mpc/debug", 1,
+                &AIRO_TRAJECTORY_SERVER::mpc_debug_cb, this);
+            debug_msg.resize(3); // status, kkt_res, cpu_time
+        }
+    }
+    else if (CONTROLLER_TYPE == "mpc")
+    {
+        // ========== Position MPC (단독 또는 Attitude 조합) ==========
+        nh.getParam("airo_control_node/mpc/enable_preview", mpc_enable_preview);
+        if (mpc_enable_preview)
+        {
+            use_preview = true;
+        }
+        nh.getParam("airo_control_node/mpc/pub_debug", PUB_DEBUG);
+        if (PUB_DEBUG)
+        {
+            mpc_debug_sub = nh.subscribe<std_msgs::Float64MultiArray>(
+                "/airo_control/mpc/debug", 1,
+                &AIRO_TRAJECTORY_SERVER::mpc_debug_cb, this);
+            debug_msg.resize(preview_size + 3);
+        }
+
+        // ✅ Attitude MPC 추가 구독 (USE_ATTITUDE_CONTROLLER가 true일 때)
+        if (USE_ATTITUDE_CONTROLLER)
+        {
+            ROS_INFO("[AIRo Trajectory] Position + Attitude MPC mode");
+
+            bool ATTITUDE_PUB_DEBUG = false;
+            nh.getParam("airo_control_node/attitude_mpc/pub_debug", ATTITUDE_PUB_DEBUG);
+
+            if (ATTITUDE_PUB_DEBUG)
+            {
+                attitude_mpc_debug_sub = nh.subscribe<std_msgs::Float64MultiArray>(
+                    "/airo_control/attitude_mpc/debug", 1,
+                    &AIRO_TRAJECTORY_SERVER::attitude_mpc_debug_cb, this);
+
+                // Attitude MPC는 3개 데이터: acados_status, kkt_res, cpu_time
+                attitude_debug_msg.resize(3);
+            }
+        }
+    }
+    else if (CONTROLLER_TYPE == "cascaded_mpc_v2")
+    {
+        // ========== 경우 3: Position XY + Attitude+Altitude MPC ==========
+        ROS_INFO("[AIRo Trajectory] Cascaded MPC V2 mode detected (Position XY + Attitude+Altitude)");
+        nh.getParam("airo_control_node/position_xy_mpc/enable_preview", mpc_enable_preview);
+        if (mpc_enable_preview)
+        {
+            use_preview = true;
+        }
+        nh.getParam("airo_control_node/position_xy_mpc/pub_debug", PUB_DEBUG);
+        if (PUB_DEBUG)
+        {
+            mpc_debug_sub = nh.subscribe<std_msgs::Float64MultiArray>(
+                "/airo_control/position_xy_mpc/debug", 1,
+                &AIRO_TRAJECTORY_SERVER::mpc_debug_cb, this);
+            debug_msg.resize(3); // status, kkt_res, cpu_time
+
+            // Attitude+Altitude MPC 디버그 구독
+            attitude_mpc_debug_sub = nh.subscribe<std_msgs::Float64MultiArray>(
+                "/airo_control/attitude_altitude_mpc/debug", 1,
+                &AIRO_TRAJECTORY_SERVER::attitude_mpc_debug_cb, this);
+            attitude_debug_msg.resize(7); // status, kkt_res, cpu_time, thrust, tau_x, tau_y, tau_z
         }
     }
     else if (CONTROLLER_TYPE == "backstepping"){
@@ -67,6 +152,12 @@ void AIRO_TRAJECTORY_SERVER::attitude_target_cb(const mavros_msgs::AttitudeTarge
     attitude_target.thrust = msg->thrust;
 }
 
+void AIRO_TRAJECTORY_SERVER::actuator_control_cb(const mavros_msgs::ActuatorControl::ConstPtr& msg){
+    actuator_control.header = msg->header;
+    actuator_control.group_mix = msg->group_mix;
+    actuator_control.controls = msg->controls;
+}
+
 void AIRO_TRAJECTORY_SERVER::battery_cb(const sensor_msgs::BatteryState::ConstPtr& msg){
     battery_state.header = msg->header;
     battery_state.voltage = msg->voltage;
@@ -74,9 +165,23 @@ void AIRO_TRAJECTORY_SERVER::battery_cb(const sensor_msgs::BatteryState::ConstPt
 }
 
 void AIRO_TRAJECTORY_SERVER::mpc_debug_cb(const std_msgs::Float64MultiArray::ConstPtr& msg){
-    if (CONTROLLER_TYPE == "mpc"){
-        for (size_t i = 0; i < debug_msg.size();i++){
+    // ✅ 조건 완화: mpc 또는 unified 모두 처리
+    if (CONTROLLER_TYPE == "mpc" || CONTROLLER_TYPE == "unified_mpc")
+    {
+        for (size_t i = 0; i < debug_msg.size(); i++)
+        {
             debug_msg[i] = msg->data[i];
+        }
+    }
+}
+
+void AIRO_TRAJECTORY_SERVER::attitude_mpc_debug_cb(const std_msgs::Float64MultiArray::ConstPtr &msg)
+{
+    if (USE_ATTITUDE_CONTROLLER && CONTROLLER_TYPE == "mpc")
+    {
+        for (size_t i = 0; i < attitude_debug_msg.size(); i++)
+        {
+            attitude_debug_msg[i] = msg->data[i];
         }
     }
 }
@@ -544,7 +649,20 @@ void AIRO_TRAJECTORY_SERVER::update_log(const airo_message::ReferencePreview& re
 void AIRO_TRAJECTORY_SERVER::update_log(const airo_message::ReferenceStamped& ref){
     Eigen::Vector3d local_euler,target_euler;
     local_euler = q2rpy(local_pose.pose.orientation);
-    target_euler = q2rpy(attitude_target.orientation);
+    
+    // 제어기 타입에 따라 목표 자세 설정
+    if (CONTROLLER_TYPE == "unified_mpc" || USE_ATTITUDE_CONTROLLER) {
+        // Unified MPC 또는 경우 2: 목표 자세가 직접 출력되지 않음
+        target_euler = Eigen::Vector3d(0.0, 0.0, 0.0);
+    }
+    else if (CONTROLLER_TYPE == "cascaded_mpc_v2") {
+        // 경우 3: Position XY MPC가 attitude_target에 φ_cmd, θ_cmd, ψ_cmd 설정
+        target_euler = q2rpy(attitude_target.orientation);
+    }
+    else {
+        // 경우 2-1 (Position MPC만): AttitudeTarget 사용
+        target_euler = q2rpy(attitude_target.orientation);
+    }
 
     line_to_push.clear();
     if (!traj_started){
@@ -573,11 +691,30 @@ void AIRO_TRAJECTORY_SERVER::update_log(const airo_message::ReferenceStamped& re
     line_to_push.push_back(local_euler.y()); // theta
     line_to_push.push_back(target_euler.z()); // psi ref
     line_to_push.push_back(local_euler.z()); // psi
-    line_to_push.push_back(attitude_target.thrust); // thrust
+    
+    // ✅ Thrust 값 처리
+    if (CONTROLLER_TYPE == "unified_mpc" || CONTROLLER_TYPE == "cascaded_mpc_v2" || USE_ATTITUDE_CONTROLLER) {
+        // ActuatorControl에서 thrust 추출 (controls[3])
+        line_to_push.push_back(-actuator_control.controls[3]); // thrust (부호 반전 복원)
+    }
+    else {
+        // AttitudeTarget에서 thrust 추출
+        line_to_push.push_back(attitude_target.thrust); // thrust
+    }
+    
     line_to_push.push_back(battery_state.voltage); // voltage
     if (PUB_DEBUG){
         for (size_t i = 0; i < debug_msg.size();i++){
             line_to_push.push_back(debug_msg[i]);
+        }
+
+        // ✅ Attitude MPC 디버그 데이터 추가
+        if (USE_ATTITUDE_CONTROLLER && !attitude_debug_msg.empty())
+        {
+            for (size_t i = 0; i < attitude_debug_msg.size(); i++)
+            {
+                line_to_push.push_back(attitude_debug_msg[i]);
+            }
         }
     }
     
@@ -599,11 +736,24 @@ void AIRO_TRAJECTORY_SERVER::init_log(){
     std::vector<std::string> column_headers = {"time","ref_x","x","ref_y","y","ref_z","z","ref_u","u","ref_v","v","ref_w","w","ref_phi","phi","ref_theta","theta","ref_psi","psi","thrust","voltage"};
     if (PUB_DEBUG){
         std::vector<std::string> debug_header;
-        if (CONTROLLER_TYPE == "mpc"){
+        if (CONTROLLER_TYPE == "unified_mpc")
+        {
+            // ✅ Unified MPC 헤더
+            debug_header = {"acados_status", "kkt_res", "cpu_time"};
+        }
+        else if (CONTROLLER_TYPE == "mpc"){
             debug_header = {"acados_status","kkt_res","cpu_time"};
             for (int i = 1; i <= preview_size; i++){
                 std::string dummy_string = "yaw_predictin_" + std::to_string(i);
                 debug_header.push_back(dummy_string);
+            }
+
+            // ✅ Attitude MPC 헤더 추가
+            if (USE_ATTITUDE_CONTROLLER)
+            {
+                debug_header.push_back("att_acados_status");
+                debug_header.push_back("att_kkt_res");
+                debug_header.push_back("att_cpu_time");
             }
         }
         else if (CONTROLLER_TYPE == "backstepping"){

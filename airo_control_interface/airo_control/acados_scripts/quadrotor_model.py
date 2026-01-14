@@ -15,9 +15,9 @@ def export_quadrotor_model() -> AcadosModel:
     x = SX.sym('x')                 # earth position x
     y = SX.sym('y')                 # earth position y
     z = SX.sym('z')                 # earth position z
-    u = SX.sym('u')                 # earth velocity x
-    v = SX.sym('v')                 # earth velocity y
-    w = SX.sym('w')                 # earth velocity z
+    u = SX.sym('u')                 # earth velocity x, x\dot
+    v = SX.sym('v')                 # earth velocity y, y\dot
+    w = SX.sym('w')                 # earth velocity z, z\dot
     phi = SX.sym('phi')             # roll angle phi
     theta = SX.sym('theta')         # pitch angle
     sym_x = vertcat(x,y,z,u,v,w,phi,theta)  # state 설정
@@ -51,7 +51,7 @@ def export_quadrotor_model() -> AcadosModel:
     dz = w
     du = (cos(phi)*sin(theta)*cos(psi) + sin(phi)*sin(psi)) * a_z   # 왜 1/m 이 없지? , Global Frame 동역학
     dv = (cos(phi)*sin(theta)*sin(psi) - sin(phi)*cos(psi)) * a_z   # 왜 1/m 이 없지? , Global Frame 동역학
-    dw = -g + cos(theta) * cos(phi) * a_z   # 왜 1/m 이 없지? , Global Frame 동역학
+    dw = -g + cos(theta) * cos(phi) * a_z   # 왜 1/m 이 없지? , Global Frame 동역학 , NEU 좌표계를 써서 얻은 모델
     dphi = (phi_cmd - phi) / tau_phi    # (목표각도 - 현재각도) / 시정수 , 실제로는 비선형식이 있지만, 복잡해서 지연이 있다는 현실만 가지고 모델링한 식
     dtheta = (theta_cmd - theta) / tau_theta    # (목표각도 - 현재각도) / 시정수  , 실제로는 비선형식이 있지만, 복잡해서 지연이 있다는 현실만 가지고 모델링한 식
     f_expl = vertcat(dx,dy,dz,du,dv,dw,dphi,dtheta) # Explicit function

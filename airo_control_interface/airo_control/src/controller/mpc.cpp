@@ -212,7 +212,7 @@ mavros_msgs::AttitudeTarget MPC::solve(const geometry_msgs::PoseStamped& current
     target_euler.z() = ref_euler.z();
 
     /*
-        mpc 에서 오일러 값으로 구해진거를 쿼터니언으로 바꿔서 px4 에 mavros 를 통해 전달
+        mpc 에서 NEU 오일러 값으로 구해진거를 NEU 쿼터니언 자세로 바꿔서 px4 에 mavros 를 통해 전달
     */
     geometry_msgs::Quaternion target_quaternion = BASE_CONTROLLER::rpy2q(target_euler);
     attitude_target.orientation = target_quaternion;

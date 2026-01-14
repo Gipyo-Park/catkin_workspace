@@ -7,6 +7,9 @@ from scipy.linalg import block_diag
 def export_attitude_model() -> AcadosModel:
     model_name = 'attitude_ocp'
 
+    # NED 데이터를 넣으면 NED 모델이 되고,
+    # NEU 데이터를 넣으면 NEU 모델이 됩니다.
+
     # --- 1. 물리 상수 정의 ---
     Ix = 0.029125
     Iy = 0.029125
@@ -38,12 +41,12 @@ def export_attitude_model() -> AcadosModel:
     sym_xdot = vertcat(phi_dot, theta_dot, psi_dot, p_dot, q_dot, r_dot)
 
     # --- 3. 동역학 및 운동학 모델 정의 ---
-    # 운동학 (Kinematics) Body Frame NED
+    # 운동학 (Kinematics) Body Frame 
     dphi = p + q * sin(phi) * tan(theta) + r * cos(phi) * tan(theta)
     dtheta = q * cos(phi) - r * sin(phi)
     dpsi = q * sin(phi) / cos(theta) + r * cos(phi) / cos(theta)
 
-    # 동역학 (Dynamics)기반 Global Frame NED
+    # 동역학 (Dynamics)기반 Global Frame 
     dp = (Iy - Iz) / Ix * q * r + tau_x / Ix
     dq = (Iz - Ix) / Iy * p * r + tau_y / Iy
     dr = (Ix - Iy) / Iz * p * q + tau_z / Iz

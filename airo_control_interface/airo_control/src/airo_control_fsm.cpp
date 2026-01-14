@@ -50,11 +50,13 @@ AIRO_CONTROL_FSM::AIRO_CONTROL_FSM(ros::NodeHandle& nh){
     command_preview_sub = nh.subscribe<airo_message::ReferencePreview>("/airo_control/setpoint_preview",5,&AIRO_CONTROL_FSM::external_command_preview_cb,this);
     takeoff_land_sub = nh.subscribe<airo_message::TakeoffLandTrigger>("/airo_control/takeoff_land_trigger",1,&AIRO_CONTROL_FSM::takeoff_land_cb,this);
     battery_state_sub = nh.subscribe<sensor_msgs::BatteryState>("/mavros/battery",1,&AIRO_CONTROL_FSM::battery_state_cb,this);
-    setpoint_pub = nh.advertise<mavros_msgs::AttitudeTarget>("/mavros/setpoint_raw/attitude",1); //
-    if (USE_ATTITUDE_CONTROLLER)
+    setpoint_pub = nh.advertise<mavros_msgs::AttitudeTarget>("/mavros/setpoint_raw/attitude", 1); // /mavros/setpoint_raw/attitude 이 토픽으로 전달하면, NEU 쿼터니언 자세를 자동으로 NED 쿼터니언 자세로 변환해줌
+
+    // ActuatorControl은 자세 제어기 또는 통합 제어기 사용 시에만 필요
+    if (USE_ATTITUDE_CONTROLLER || CONTROLLER_TYPE == "unified_mpc" || CONTROLLER_TYPE == "cascaded_mpc_v2")
     {
         // 자세 제어기를 사용할 때만 ActuatorControl 퍼블리셔를 초기화합니다.
-        actuator_pub = nh.advertise<mavros_msgs::ActuatorControl>("/mavros/actuator_control", 1);
+        actuator_pub = nh.advertise<mavros_msgs::ActuatorControl>("/mavros/actuator_control", 1); // /mavros/actuator_control 이 토픽으로 전달하면, 있는 그대로 전달됨. NED 좌표계로 계산한 입력값을 그대로 전달
     }
     fsm_info_pub = nh.advertise<airo_message::FSMInfo>("/airo_control/fsm_info",1);
 
@@ -70,26 +72,60 @@ AIRO_CONTROL_FSM::AIRO_CONTROL_FSM(ros::NodeHandle& nh){
     if (ENABLE_LOGGING){
         init_log();
     }
-    if (CONTROLLER_TYPE == "mpc"){
-        controller = std::make_unique<MPC>(nh);
-        // std::make_unique<MPC>(nh) 가 생성하는거는 객체이다. 하지만 controller 는 이 객체의 메모리 주소를 담은 포인터이다. 즉 controller 는 포인터이다
-        // std::make_unique<MPC>(nh) 이거의 결과물은 "새로 생성된 MPC 객체를 가리키는 std::unique_ptr<MPC> 타입의 포인터가 된다. 그 포인터가 controller 이다"
-        // MPC::MPC 함수를 통해 한번 초기화 해주는거다.
-        if (USE_ATTITUDE_CONTROLLER)
+
+    if (CONTROLLER_TYPE == "unified_mpc")
+    {
+        // 통합 제어기 모드: 위치+자세를 하나의 MPC로 처리
+        ROS_INFO("[AIRo Control] Unified Controller Mode Enabled");
+
+        // ✅ 수정: CONTROLLER_TYPE이 이미 "unified_mpc"이므로 바로 생성
+        unified_controller = std::make_unique<UNIFIED_MPC>(nh);
+
+        // 통합 제어기 사용 시 분리 제어기는 생성하지 않음
+        controller = nullptr;
+        attitude_controller = nullptr;
+    }
+    else if (CONTROLLER_TYPE == "cascaded_mpc_v2")
+    {
+        // 경우 3: Position XY MPC + Attitude+Altitude MPC
+        ROS_INFO("[AIRo Control] Cascaded MPC V2 Mode Enabled (Position XY + Attitude+Altitude)");
+
+        position_xy_controller = std::make_unique<POSITION_XY_MPC>(nh);
+        attitude_altitude_controller = std::make_unique<ATTITUDE_ALTITUDE_MPC>(nh);
+
+        // 다른 제어기는 사용하지 않음
+        controller = nullptr;
+        attitude_controller = nullptr;
+        unified_controller = nullptr;
+    }
+    else
+    {
+        // 기존 로직: 위치 제어기 + (선택적) 자세 제어기
+        ROS_INFO("[AIRo Control] Separated Controller Mode");
+
+        if (CONTROLLER_TYPE == "mpc")
         {
-            // 자세 제어기를 사용하도록 설정된 경우에만 객체를 생성합니다.
-            attitude_controller = std::make_unique<ATTITUDE_MPC>(nh);
+            controller = std::make_unique<MPC>(nh);
+
+            if (USE_ATTITUDE_CONTROLLER)
+            {
+                attitude_controller = std::make_unique<ATTITUDE_MPC>(nh);
+            }
+        }
+        else if (CONTROLLER_TYPE == "backstepping")
+        {
+            controller = std::make_unique<BACKSTEPPING>(nh);
+        }
+        else if (CONTROLLER_TYPE == "slidingmode")
+        {
+            controller = std::make_unique<SLIDINGMODE>(nh);
+        }
+        else
+        {
+            ROS_ERROR("[AIRo Control] Invalid controller type!");
         }
     }
-    else if (CONTROLLER_TYPE == "backstepping"){
-        controller = std::make_unique<BACKSTEPPING>(nh);
-    }
-    else if (CONTROLLER_TYPE == "slidingmode"){
-        controller = std::make_unique<SLIDINGMODE>(nh);
-    }
-    else {
-        ROS_ERROR("[AIRo Control] Invalid controller type!");
-    }
+
     rc_input.set_rc_param(rc_param);
     controller_ref.header.stamp = ros::Time::now();
 
@@ -99,6 +135,30 @@ AIRO_CONTROL_FSM::AIRO_CONTROL_FSM(ros::NodeHandle& nh){
         if (enable_preview){
             controller_ref_preview.header.stamp = ros::Time::now();
             controller_ref_preview.ref_preview.resize(QUADROTOR_N + 1); // MPC의 궤적 예측 기능에 사용될 controller_ref_preview 메시지의 크기를 미리 할당해두는 추가적인 초기화 작업을 수행
+        }
+    }
+
+    // 통합 제어기(UNIFIED_MPC)의 Preview 모드 설정 (신규 추가)
+    if (CONTROLLER_TYPE == "unified_mpc")
+    {
+        enable_preview = unified_controller->param.enable_preview;
+        if (enable_preview)
+        {
+            controller_ref_preview.header.stamp = ros::Time::now();
+            controller_ref_preview.ref_preview.resize(UNIFIED_OCP_N + 1); // ⚠️ QUADROTOR_N이 아닌 UNIFIED_OCP_N 사용!
+            ROS_INFO("[AIRo Control] Unified MPC Preview Mode Enabled (N=%d)", UNIFIED_OCP_N);
+        }
+    }
+
+    // 경우 3: Cascaded MPC V2의 Preview 모드 설정
+    if (CONTROLLER_TYPE == "cascaded_mpc_v2")
+    {
+        enable_preview = position_xy_controller->param.enable_preview;
+        if (enable_preview)
+        {
+            controller_ref_preview.header.stamp = ros::Time::now();
+            controller_ref_preview.ref_preview.resize(POSITION_XY_OCP_N + 1);
+            ROS_INFO("[AIRo Control] Cascaded MPC V2 Preview Mode Enabled (N=%d)", POSITION_XY_OCP_N);
         }
     }
 
@@ -179,24 +239,92 @@ void AIRO_CONTROL_FSM::process(){
     */
     if (solve_controller)
     {
-        if (!use_preview)
+        // ========================================
+        // 경우 1: 통합 제어기 사용 (신규)
+        // ========================================
+        if (CONTROLLER_TYPE == "unified_mpc")
         {
-            attitude_target = controller->solve(local_pose, local_twist, local_accel, controller_ref, battery_state);
+            // 통합 MPC 호출: 토크 + 추력을 한번에 계산
+            if (!use_preview)
+            {
+                actuator_target = unified_controller->solve(
+                    local_pose, local_twist, local_accel,
+                    controller_ref, battery_state);
+            }
+            else
+            {
+                actuator_target = unified_controller->solve(
+                    local_pose, local_twist, local_accel,
+                    controller_ref_preview, battery_state);
+            }
+        }
+        // ========================================
+        // 경우 3: Cascaded MPC V2 (Position XY + Attitude+Altitude)
+        // ========================================
+        else if (CONTROLLER_TYPE == "cascaded_mpc_v2")
+        {
+            
+            // Step 1: Position XY MPC 호출 → φ_cmd, θ_cmd 계산
+            if (!use_preview)
+            {
+                attitude_target = position_xy_controller->solve(
+                    local_pose, local_twist, controller_ref);
+            }
+            else
+            {
+                attitude_target = position_xy_controller->solve(
+                    local_pose, local_twist, controller_ref_preview);
+            }
+
+
+            // Step 2: Attitude + Altitude MPC 호출
+            if (!use_preview)
+            {
+                // 단일 목표: z_ref, vz_ref 전달 (내부에서 Preview 생성)
+                double z_ref = controller_ref.ref.pose.position.z;
+                double vz_ref = controller_ref.ref.twist.linear.z;
+                
+                actuator_target = attitude_altitude_controller->solve(
+                    local_pose, local_twist, attitude_target, z_ref, vz_ref, battery_state);
+                
+            }
+            else
+            {
+                // Preview 모드: controller_ref_preview에서 z 정보 추출하여 전달
+                actuator_target = attitude_altitude_controller->solve(
+                    local_pose, local_twist, attitude_target, controller_ref_preview, battery_state);
+                
+            }
         }
         else
         {
-            MPC *dummy_mpc = dynamic_cast<MPC *>(controller.get());
-            attitude_target = dummy_mpc->solve(local_pose, local_twist, local_accel, controller_ref_preview, battery_state);
-        }
-        
-        if (USE_ATTITUDE_CONTROLLER)
-        {
-            // 2. 자세 MPC 호출 -> 목표 토크 계산
-            actuator_target = attitude_controller->solve(local_pose, local_twist, attitude_target);
+            // ========================================
+            // 경우 2: 위치 제어, 위치 + 자세 제어
+            // ========================================
 
-            // 3. 추력 값 합치기
-            actuator_target.controls[3] = -1 * attitude_target.thrust;
+            // 2-1. 위치 MPC 호출 -> 목표 자세 계산
+            if (!use_preview)
+            {
+                attitude_target = controller->solve(local_pose, local_twist, local_accel, controller_ref, battery_state);
+            }
+            else
+            {
+                MPC *dummy_mpc = dynamic_cast<MPC *>(controller.get());
+                attitude_target = dummy_mpc->solve(local_pose, local_twist, local_accel, controller_ref_preview, battery_state); // attitude_target 값은 NEU 쿼터니언 자세
+            }
+
+            // 2-2. 자세 제어기 사용 시 추가 계산
+            if (USE_ATTITUDE_CONTROLLER)
+            {
+                // 2. 자세 MPC 호출 -> 목표 토크 계산
+                actuator_target = attitude_controller->solve(local_pose, local_twist, attitude_target);
+
+                // 3. 추력 값 합치기
+                actuator_target.controls[3] = -1 * attitude_target.thrust;
+            }
         }
+
+
     }
 
     // Step 4: Detect if landed
@@ -213,16 +341,15 @@ void AIRO_CONTROL_FSM::process(){
     */
     if (state_fsm != RC_MANUAL)
     {
-        if (!USE_ATTITUDE_CONTROLLER)
+        if (CONTROLLER_TYPE == "unified_mpc" || CONTROLLER_TYPE == "cascaded_mpc_v2" || USE_ATTITUDE_CONTROLLER)
         {
-            // 위치 제어기만 사용했다면 기존 AttitudeTarget 메시지를 발행
-            publish_control_commands(attitude_target, current_time);
-
+            // ActuatorControl 메시지 발행 (토크 + 추력)
+            publish_control_commands(actuator_target, current_time);
         }
         else
         {
-            // 자세 제어기를 사용했다면 ActuatorControl 메시지를 발행
-            publish_control_commands(actuator_target, current_time);
+            // AttitudeTarget 메시지 발행 (목표 자세 + 추력)
+            publish_control_commands(attitude_target, current_time);
         }
     }
 
@@ -232,7 +359,15 @@ void AIRO_CONTROL_FSM::process(){
 
     // Step 6: log data if needed
     if (ENABLE_LOGGING){
-        update_log();
+        if (CONTROLLER_TYPE == "unified_mpc") {
+            update_log_unified_mpc();
+        }
+        else if (CONTROLLER_TYPE == "cascaded_mpc_v2") {
+            update_log_cascaded_v2();
+        }
+        else {
+            update_log();
+        }
     }
 
     // Step 7: Reset all variables
@@ -617,9 +752,12 @@ void AIRO_CONTROL_FSM::publish_control_commands(const mavros_msgs::AttitudeTarge
 // 새로 추가된 함수 (ActuatorControl 발행용)
 void AIRO_CONTROL_FSM::publish_control_commands(const mavros_msgs::ActuatorControl& target, const ros::Time& time)
 {
-    // actuator_target = target; // 멤버 변수 업데이트
+    // actuator_target.controls = target.controls;  // 배열 복사
+    
+    // 타임스탬프와 group_mix 설정
     actuator_target.header.stamp = time;
     actuator_target.group_mix = mavros_msgs::ActuatorControl::PX4_MIX_FLIGHT_CONTROL;
+    
     actuator_pub.publish(actuator_target);
 }
 
@@ -706,7 +844,23 @@ bool AIRO_CONTROL_FSM::toggle_arm(bool flag){
 void AIRO_CONTROL_FSM::get_motor_speedup(){
     while(ros::ok() && (current_time - takeoff_land_time).toSec() < MOTOR_SPEEDUP_TIME){
         double delta_t = (current_time - takeoff_land_time).toSec();
-	    double ref_thrust = (delta_t/MOTOR_SPEEDUP_TIME)*controller->get_hover_thrust()*0.65 + 0.005;
+
+        // ✅ 수정: 제어기 타입에 따라 hover_thrust 가져오기
+        double hover_thrust = 0.0;
+        if (CONTROLLER_TYPE == "unified_mpc")
+        {
+            hover_thrust = unified_controller->get_hover_thrust();
+        }
+        else if (CONTROLLER_TYPE == "cascaded_mpc_v2")
+        {
+            hover_thrust = attitude_altitude_controller->get_hover_thrust();
+        }
+        else
+        {
+            hover_thrust = controller->get_hover_thrust();
+        }
+
+        double ref_thrust = (delta_t / MOTOR_SPEEDUP_TIME) * hover_thrust * 0.65 + 0.005;
         // 나중에 내 모델에 맞게 mpc_gazebo.yaml 에서 hover_thrust 를 구해야할듯
 
         attitude_target.thrust = ref_thrust;
@@ -791,7 +945,18 @@ void AIRO_CONTROL_FSM::set_ref_with_external_command_preview(){
         이 함수에서 external_command_preview 의 데이터를 controller_ref_preview 에 담는다
     */
     controller_ref_preview.header = external_command_preview.header;
-    for(int i = 0; i < QUADROTOR_N+1; i++){
+    
+    // CONTROLLER_TYPE에 따라 적절한 horizon 사용
+    int horizon_size;
+    if (CONTROLLER_TYPE == "unified_mpc") {
+        horizon_size = UNIFIED_OCP_N;
+    } else if (CONTROLLER_TYPE == "cascaded_mpc_v2") {
+        horizon_size = POSITION_XY_OCP_N;  // Outer MPC의 horizon 사용
+    } else {
+        horizon_size = QUADROTOR_N;
+    }
+    
+    for(int i = 0; i < horizon_size + 1; i++){
         controller_ref_preview.ref_preview[i].pose.position = check_safety_volumn(external_command_preview.ref_preview[i].pose.position);
         controller_ref_preview.ref_preview[i].pose.orientation = tf::createQuaternionMsgFromRollPitchYaw(0.0, 0.0, extract_yaw_from_quaternion(external_command_preview.ref_preview[i].pose.orientation));
         controller_ref_preview.ref_preview[i].twist = external_command_preview.ref_preview[i].twist;
@@ -961,7 +1126,17 @@ void AIRO_CONTROL_FSM::external_command_cb(const airo_message::ReferenceStamped:
 }
 
 void AIRO_CONTROL_FSM::external_command_preview_cb(const airo_message::ReferencePreview::ConstPtr& msg){
-    if(msg->ref_preview.size() == QUADROTOR_N+1){
+    // CONTROLLER_TYPE에 따라 적절한 horizon 사용
+    int horizon_size;
+    if (CONTROLLER_TYPE == "unified_mpc") {
+        horizon_size = UNIFIED_OCP_N;
+    } else if (CONTROLLER_TYPE == "cascaded_mpc_v2") {
+        horizon_size = POSITION_XY_OCP_N;  // Outer MPC의 horizon 사용
+    } else {
+        horizon_size = QUADROTOR_N;
+    }
+    
+    if(msg->ref_preview.size() == horizon_size + 1){
         external_command_preview.header = msg->header;
         external_command_preview.ref_preview = msg->ref_preview;
         for (int i = 0; i < msg->ref_preview.size(); i++){
@@ -971,7 +1146,7 @@ void AIRO_CONTROL_FSM::external_command_preview_cb(const airo_message::Reference
         }
     }
     else{
-        ROS_ERROR_STREAM_THROTTLE(1.0,"[AIRo Control] Reference preview size should be " << (QUADROTOR_N+1) <<"!");
+        ROS_ERROR_STREAM_THROTTLE(1.0,"[AIRo Control] Reference preview size should be " << (horizon_size + 1) <<" but received " << msg->ref_preview.size() << "!");
     }
 }
 
@@ -1058,7 +1233,18 @@ void AIRO_CONTROL_FSM::reboot(){
 
 void AIRO_CONTROL_FSM::init_log(){
     // Define column headers
-    std::vector<std::string> column_headers = {"time","ros_time","fsm_state","solve_controller","is_landed","is_armed","takeoff_land_trigger","is_waiting_for_cmd","use_preview","ref_x","ref_y","ref_z","ref_u","ref_v","ref_w","ref_ax","ref_ay","ref_az","ref_phi","ref_theta","ref_psi","x","y","z","u","v","w","ax","ay","az","phi","theta","psi","throttle","battery_voltage"};
+    std::vector<std::string> column_headers;
+
+    if (CONTROLLER_TYPE == "unified_mpc" || CONTROLLER_TYPE == "cascaded_mpc_v2")
+    {
+        // Unified MPC / Cascaded MPC v2 전용 헤더 (토크 값 포함)
+        column_headers = {"time", "ros_time", "fsm_state", "solve_controller", "is_landed", "is_armed", "takeoff_land_trigger", "is_waiting_for_cmd", "use_preview", "ref_x", "ref_y", "ref_z", "ref_u", "ref_v", "ref_w", "ref_ax", "ref_ay", "ref_az", "ref_phi", "ref_theta", "ref_psi", "x", "y", "z", "u", "v", "w", "ax", "ay", "az", "phi", "theta", "psi", "throttle", "torque_x", "torque_y", "torque_z", "battery_voltage"};
+    }
+    else
+    {
+        // 기존 컨트롤러 헤더
+        column_headers = {"time", "ros_time", "fsm_state", "solve_controller", "is_landed", "is_armed", "takeoff_land_trigger", "is_waiting_for_cmd", "use_preview", "ref_x", "ref_y", "ref_z", "ref_u", "ref_v", "ref_w", "ref_ax", "ref_ay", "ref_az", "ref_phi", "ref_theta", "ref_psi", "x", "y", "z", "u", "v", "w", "ax", "ay", "az", "phi", "theta", "psi", "throttle", "battery_voltage"};
+    }
 
     // Get the current time
     std::time_t now = std::time(nullptr);
@@ -1174,6 +1360,207 @@ void AIRO_CONTROL_FSM::update_log(){
             out_file << line_to_push[i];
             if (i < line_to_push.size() -1){
                 out_file<<",";
+            }
+        }
+        out_file << "\n";
+        out_file.close();
+    }
+}
+
+void AIRO_CONTROL_FSM::update_log_unified_mpc(){
+    Eigen::Vector3d local_euler;
+    line_to_push.clear();
+
+    if (!log_started){
+        log_started = true;
+        line_to_push.push_back(0.0); // time
+        log_start_time = current_time;
+    }
+    else{
+        line_to_push.push_back((current_time - log_start_time).toSec()); // time
+    }
+    line_to_push.push_back(current_time.toSec());
+    line_to_push.push_back(state_fsm);
+    line_to_push.push_back(solve_controller);
+    line_to_push.push_back(is_landed);
+    line_to_push.push_back(is_armed);
+    line_to_push.push_back(takeoff_land_trigger.takeoff_land_trigger);
+    line_to_push.push_back(fsm_info.is_waiting_for_command);
+    line_to_push.push_back(use_preview);
+    
+    if (solve_controller){
+        // Reference 값 기록
+        if (!use_preview){
+            line_to_push.push_back(controller_ref.ref.pose.position.x);
+            line_to_push.push_back(controller_ref.ref.pose.position.y);
+            line_to_push.push_back(controller_ref.ref.pose.position.z);
+            line_to_push.push_back(controller_ref.ref.twist.linear.x);
+            line_to_push.push_back(controller_ref.ref.twist.linear.y);
+            line_to_push.push_back(controller_ref.ref.twist.linear.z);
+            line_to_push.push_back(controller_ref.ref.accel.linear.x);
+            line_to_push.push_back(controller_ref.ref.accel.linear.y);
+            line_to_push.push_back(controller_ref.ref.accel.linear.z);
+        }
+        else{
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].pose.position.x);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].pose.position.y);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].pose.position.z);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].twist.linear.x);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].twist.linear.y);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].twist.linear.z);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].accel.linear.x);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].accel.linear.y);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].accel.linear.z);
+        }
+        
+        // Unified MPC는 actuator_target만 출력하므로 목표 자세는 0으로 기록
+        // (또는 unified_controller 내부에서 계산한 목표 자세를 가져올 수도 있음)
+        line_to_push.push_back(0.0);  // ref_phi
+        line_to_push.push_back(0.0);  // ref_theta
+        line_to_push.push_back(0.0);  // ref_psi
+    }
+    else{
+        for (int i = 0; i < 12; ++i) {
+            line_to_push.push_back(0.0);
+        }
+    }
+    
+    // 실제 위치, 속도, 가속도
+    line_to_push.push_back(local_pose.pose.position.x);
+    line_to_push.push_back(local_pose.pose.position.y);
+    line_to_push.push_back(local_pose.pose.position.z);
+    line_to_push.push_back(local_twist.twist.linear.x);
+    line_to_push.push_back(local_twist.twist.linear.y);
+    line_to_push.push_back(local_twist.twist.linear.z);
+    line_to_push.push_back(local_accel.accel.linear.x);
+    line_to_push.push_back(local_accel.accel.linear.y);
+    line_to_push.push_back(local_accel.accel.linear.z);
+    
+    // 실제 자세 (unified_controller의 q2rpy 사용)
+    local_euler = unified_controller->q2rpy(local_pose.pose.orientation);
+    line_to_push.push_back(local_euler.x());
+    line_to_push.push_back(local_euler.y());
+    line_to_push.push_back(local_euler.z());
+    
+    // Thrust (actuator_target.controls[3]에 저장됨)
+    line_to_push.push_back(actuator_target.controls[3]);
+    
+    // Torque (actuator_target.controls[0,1,2]에 저장됨)
+    line_to_push.push_back(actuator_target.controls[0]);  // torque_x
+    line_to_push.push_back(actuator_target.controls[1]);  // torque_y
+    line_to_push.push_back(actuator_target.controls[2]);  // torque_z
+    
+    line_to_push.push_back(battery_state.voltage);
+
+    std::ofstream out_file(log_path,std::ios::app);
+    if (out_file.is_open()){
+        for (size_t i = 0; i < line_to_push.size(); ++i){
+            out_file << line_to_push[i];
+            if (i < line_to_push.size() -1){
+                out_file<<",";
+            }
+        }
+        out_file << "\n";
+        out_file.close();
+    }
+}
+
+// ========================================
+// 경우 3: Cascaded MPC V2 전용 로그 함수
+// ========================================
+void AIRO_CONTROL_FSM::update_log_cascaded_v2(){
+    Eigen::Vector3d local_euler;
+    Eigen::Vector3d target_euler;
+    
+    line_to_push.clear();
+
+    if (!log_started){
+        log_started = true;
+        line_to_push.push_back(0.0); // time
+        log_start_time = current_time;
+    }
+    else{
+        line_to_push.push_back((current_time - log_start_time).toSec()); // time
+    }
+    line_to_push.push_back(current_time.toSec());
+    line_to_push.push_back(state_fsm);
+    line_to_push.push_back(solve_controller);
+    line_to_push.push_back(is_landed);
+    line_to_push.push_back(is_armed);
+    line_to_push.push_back(takeoff_land_trigger.takeoff_land_trigger);
+    line_to_push.push_back(fsm_info.is_waiting_for_command);
+    line_to_push.push_back(use_preview);
+    
+    if (solve_controller){
+        // Reference 값 기록
+        if (!use_preview){
+            line_to_push.push_back(controller_ref.ref.pose.position.x);
+            line_to_push.push_back(controller_ref.ref.pose.position.y);
+            line_to_push.push_back(controller_ref.ref.pose.position.z);
+            line_to_push.push_back(controller_ref.ref.twist.linear.x);
+            line_to_push.push_back(controller_ref.ref.twist.linear.y);
+            line_to_push.push_back(controller_ref.ref.twist.linear.z);
+            line_to_push.push_back(controller_ref.ref.accel.linear.x);
+            line_to_push.push_back(controller_ref.ref.accel.linear.y);
+            line_to_push.push_back(controller_ref.ref.accel.linear.z);
+        }
+        else{
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].pose.position.x);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].pose.position.y);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].pose.position.z);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].twist.linear.x);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].twist.linear.y);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].twist.linear.z);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].accel.linear.x);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].accel.linear.y);
+            line_to_push.push_back(controller_ref_preview.ref_preview[0].accel.linear.z);
+        }
+        
+        // 목표 자세 (Position XY MPC 출력)
+        target_euler = position_xy_controller->q2rpy(attitude_target.orientation);
+        line_to_push.push_back(target_euler.x());  // ref_phi
+        line_to_push.push_back(target_euler.y());  // ref_theta
+        line_to_push.push_back(target_euler.z());  // ref_psi
+    }
+    else{
+        for (int i = 0; i < 12; ++i) {
+            line_to_push.push_back(0.0);
+        }
+    }
+    
+    // 실제 위치, 속도, 가속도
+    line_to_push.push_back(local_pose.pose.position.x);
+    line_to_push.push_back(local_pose.pose.position.y);
+    line_to_push.push_back(local_pose.pose.position.z);
+    line_to_push.push_back(local_twist.twist.linear.x);
+    line_to_push.push_back(local_twist.twist.linear.y);
+    line_to_push.push_back(local_twist.twist.linear.z);
+    line_to_push.push_back(local_accel.accel.linear.x);
+    line_to_push.push_back(local_accel.accel.linear.y);
+    line_to_push.push_back(local_accel.accel.linear.z);
+    
+    // 실제 자세
+    local_euler = position_xy_controller->q2rpy(local_pose.pose.orientation);
+    line_to_push.push_back(local_euler.x());
+    line_to_push.push_back(local_euler.y());
+    line_to_push.push_back(local_euler.z());
+    
+    // Thrust (actuator_target.controls[3]에 저장됨, 정규화된 값)
+    line_to_push.push_back(actuator_target.controls[3]);
+    
+    // Torque (actuator_target.controls[0,1,2]에 저장됨)
+    line_to_push.push_back(actuator_target.controls[0]);  // torque_x
+    line_to_push.push_back(actuator_target.controls[1]);  // torque_y
+    line_to_push.push_back(actuator_target.controls[2]);  // torque_z
+    
+    line_to_push.push_back(battery_state.voltage);
+
+    std::ofstream out_file(log_path, std::ios::app);
+    if (out_file.is_open()){
+        for (size_t i = 0; i < line_to_push.size(); ++i){
+            out_file << line_to_push[i];
+            if (i < line_to_push.size() - 1){
+                out_file << ",";
             }
         }
         out_file << "\n";

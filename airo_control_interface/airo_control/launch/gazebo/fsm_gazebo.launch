@@ -5,6 +5,9 @@
         <rosparam command="load" file="$(find airo_control)/config/gazebo/fsm_gazebo.yaml" ns="fsm"/>
 		<rosparam command="load" file="$(find airo_control)/config/gazebo/mpc_gazebo.yaml" ns="mpc"/>
 		<rosparam command="load" file="$(find airo_control)/config/gazebo/attitude_mpc_gazebo.yaml" ns="attitude_mpc" />
+		<rosparam command="load" file="$(find airo_control)/config/gazebo/unified_mpc_gazebo.yaml" ns="unified_mpc" />
+		<rosparam command="load" file="$(find airo_control)/config/gazebo/position_xy_mpc_gazebo.yaml" ns="position_xy_mpc" />
+		<rosparam command="load" file="$(find airo_control)/config/gazebo/attitude_altitude_mpc_gazebo.yaml" ns="attitude_altitude_mpc" />
 		<rosparam command="load" file="$(find airo_control)/config/gazebo/backstepping_gazebo.yaml" ns="backstepping"/>
 		<rosparam command="load" file="$(find airo_control)/config/gazebo/slidingmode_gazebo.yaml" ns="slidingmode"/>
 	</node>

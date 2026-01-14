@@ -49,6 +49,9 @@ add_executable(airo_control_node
   src/airo_control_fsm.cpp
   src/controller/base_controller.cpp
   src/controller/mpc.cpp
+  src/controller/unified_mpc.cpp
+  src/controller/attitude_altitude_mpc.cpp
+  src/controller/position_xy_mpc.cpp
   src/controller/attitude_mpc.cpp
   src/controller/backstepping.cpp
   src/controller/slidingmode.cpp
@@ -57,6 +60,9 @@ add_executable(airo_control_node
 target_link_libraries(airo_control_node
   ${quadrotor_model}/libacados_ocp_solver_quadrotor.so    # airo_control_interface/airo_control/acados_scripts/c_generated_code 에 있다
   ${quadrotor_model}/libacados_ocp_solver_attitude_ocp.so     # airo_control_interface/airo_control/acados_scripts/c_generated_code 에 있다
+  ${quadrotor_model}/libacados_ocp_solver_unified_ocp.so
+  ${quadrotor_model}/libacados_ocp_solver_position_xy_ocp.so
+  ${quadrotor_model}/libacados_ocp_solver_attitude_altitude_ocp.so
   ${acados_lib}/libacados.so
   ${catkin_LIBRARIES}
 )

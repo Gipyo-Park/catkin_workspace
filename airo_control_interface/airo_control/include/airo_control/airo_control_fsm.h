@@ -26,6 +26,9 @@
 #include "airo_control/controller/attitude_mpc.h"
 #include "airo_control/controller/backstepping.h"
 #include "airo_control/controller/slidingmode.h"
+#include "airo_control/controller/unified_mpc.h"
+#include "airo_control/controller/position_xy_mpc.h"           // <--- 경우 3: Position XY MPC
+#include "airo_control/controller/attitude_altitude_mpc.h"     // <--- 경우 3: Attitude+Altitude MPC
 
 class AIRO_CONTROL_FSM{
     private:
@@ -116,6 +119,9 @@ class AIRO_CONTROL_FSM{
 	// Controller
 	std::unique_ptr<BASE_CONTROLLER> controller;
 	std::unique_ptr<ATTITUDE_MPC> attitude_controller; // <--- 새로운 자세 제어기 포인터
+	std::unique_ptr<UNIFIED_MPC> unified_controller;   // <--- 통합 제어기 포인터 추가
+	std::unique_ptr<POSITION_XY_MPC> position_xy_controller;           // <--- 경우 3: Position XY MPC
+	std::unique_ptr<ATTITUDE_ALTITUDE_MPC> attitude_altitude_controller; // <--- 경우 3: Attitude+Altitude MPC
 
 	// For data logging
     std::string log_path;
@@ -168,6 +174,8 @@ class AIRO_CONTROL_FSM{
 	void reboot();
 	void init_log();
 	void update_log();
+	void update_log_unified_mpc(); // <--- Unified MPC 전용 로그 함수
+	void update_log_cascaded_v2(); // <--- 경우 3: Cascaded MPC V2 전용 로그 함수
 };
 
 #endif

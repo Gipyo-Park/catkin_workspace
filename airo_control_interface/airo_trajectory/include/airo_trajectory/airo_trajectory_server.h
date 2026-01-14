@@ -15,6 +15,7 @@
 #include <mavros_msgs/SetMode.h>
 #include <mavros_msgs/State.h>
 #include <mavros_msgs/AttitudeTarget.h>
+#include <mavros_msgs/ActuatorControl.h>
 #include <sensor_msgs/BatteryState.h>
 #include <std_msgs/Float64.h>
 #include <std_msgs/Float64MultiArray.h>
@@ -29,14 +30,16 @@ class AIRO_TRAJECTORY_SERVER{
     // Parameters
     std::string POSE_TOPIC, TWIST_TOPIC, CONTROLLER_TYPE;
     bool RESULT_SAVE = false,RESULT_PLOT = false, PUB_DEBUG = false;
+    bool USE_ATTITUDE_CONTROLLER = false; // ✅ 추가
     int FSM_FREQUENCY;
 
-    ros::Subscriber local_pose_sub, local_twist_sub, fsm_info_sub, attitude_target_sub, battery_sub, mpc_debug_sub, backstepping_debug_sub, slidingmode_debug_sub;
+    ros::Subscriber local_pose_sub, local_twist_sub, fsm_info_sub, attitude_target_sub, actuator_control_sub, battery_sub, mpc_debug_sub, attitude_mpc_debug_sub, backstepping_debug_sub, slidingmode_debug_sub;
     ros::Publisher command_pub, command_preview_pub, takeoff_land_pub;
     airo_message::FSMInfo fsm_info;
     geometry_msgs::PoseStamped local_pose;
     geometry_msgs::TwistStamped local_twist;
     mavros_msgs::AttitudeTarget attitude_target;
+    mavros_msgs::ActuatorControl actuator_control;
     sensor_msgs::BatteryState battery_state;
     double current_twist_norm;
 
@@ -44,6 +47,7 @@ class AIRO_TRAJECTORY_SERVER{
     std::string log_path;
     std::vector<double> line_to_push; // t,ref_x,x,ref_y,y,ref_z,z,ref_u,u,ref_v,v,ref_w,w,ref_phi,phi,ref_theta,theta,ref_psi,psi,thrust
     std::vector<double> debug_msg;
+    std::vector<double> attitude_debug_msg; // ✅ Attitude MPC용 추가
     bool traj_started = false;
     ros::Time traj_start_time;
 
@@ -59,8 +63,10 @@ class AIRO_TRAJECTORY_SERVER{
     void twist_cb(const geometry_msgs::TwistStamped::ConstPtr&);
     void fsm_info_cb(const airo_message::FSMInfo::ConstPtr&);
     void attitude_target_cb(const mavros_msgs::AttitudeTarget::ConstPtr&);
+    void actuator_control_cb(const mavros_msgs::ActuatorControl::ConstPtr&);
     void battery_cb(const sensor_msgs::BatteryState::ConstPtr&);
     void mpc_debug_cb(const std_msgs::Float64MultiArray::ConstPtr&);
+    void attitude_mpc_debug_cb(const std_msgs::Float64MultiArray::ConstPtr &); // ✅ 추가
     void backstepping_debug_cb(const std_msgs::Float64MultiArray::ConstPtr&);
     void slidingmode_debug_cb(const std_msgs::Float64MultiArray::ConstPtr&);
     void pose_cmd(const geometry_msgs::Pose&);
