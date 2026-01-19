@@ -224,6 +224,10 @@ mavros_msgs::ActuatorControl ATTITUDE_ALTITUDE_MPC::solve(
     if (param.pub_debug)
     {
         pub_debug();
+        ROS_INFO_THROTTLE(5.0, "[Attitude+Altitude MPC] Current Limits: Thrust=%.2f N, Torque=[%.2f, %.2f, %.2f] Nm, Angle=[%.2f, %.2f] rad",
+                          param.max_thrust, param.max_torque_x, param.max_torque_y, param.max_torque_z,
+                          param.max_phi, param.max_theta);
+        ROS_INFO_THROTTLE(1.0, "[Attitude+Altitude MPC] roll = %f, pitch = %f, yaw = %f", acados_out.u0[0], acados_out.u0[1], acados_out.u0[2]);
     }
 
     return actuator_cmd;
@@ -329,12 +333,12 @@ float ATTITUDE_ALTITUDE_MPC::inverse_thrust_model(const double &thrust, const fl
     // 클리핑
     if (thrust_normalized > 1.0)
     {
-        ROS_ERROR_THROTTLE(1.0, "[Unified MPC] thrust_normalized saturated: %.2f", thrust_normalized);
+        ROS_ERROR_THROTTLE(1.0, "[Attitude+Altitude MPC] thrust_normalized saturated: %.2f", thrust_normalized);
         thrust_normalized = 1.0;
     }
     else if (thrust_normalized < 0.0)
     {
-        ROS_ERROR_THROTTLE(1.0, "[Unified MPC] thrust_normalized negative: %.2f", thrust_normalized);
+        ROS_ERROR_THROTTLE(1.0, "[Attitude+Altitude MPC] thrust_normalized negative: %.2f", thrust_normalized);
         thrust_normalized = 0.0;
     }
 

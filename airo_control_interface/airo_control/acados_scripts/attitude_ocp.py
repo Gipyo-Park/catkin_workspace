@@ -11,9 +11,9 @@ def export_attitude_model() -> AcadosModel:
     # NEU 데이터를 넣으면 NEU 모델이 됩니다.
 
     # --- 1. 물리 상수 정의 ---
-    Ix = 0.029125
-    Iy = 0.029125
-    Iz = 0.055225
+    Ix = 7.46   # octoH Ix = 7.46, iris Ix = 0.029125
+    Iy = 1.53   # octoH Iy = 1.53, iris Iy = 0.029125
+    Iz = 8.89   # octoH Iz = 8.89, iris Iz = 0.055225
 
     # --- 2. 심볼릭 변수 정의 ---
     # 상태 (States)

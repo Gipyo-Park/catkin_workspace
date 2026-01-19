@@ -19,14 +19,14 @@ def export_unified_model() -> AcadosModel:
 
     # --- 1. 물리 상수 정의 (Physical Constants) ---
     # 실제 드론의 파라미터로 반드시 수정이 필요합니다.
-    m = 1.5           # 질량 [kg] - 드론의 총 질량 (배터리, 센서 포함)
+    m = 20           # 질량 [kg] - 드론의 총 질량 (배터리, 센서 포함), octoH 20kg, iris 1.5kg
     g = 9.80665       # 중력 가속도 [m/s^2] - 표준 중력 상수
 
     # 관성 모멘트 [kg*m^2] - 드론의 회전에 대한 저항
     # 실제 드론의 CAD 모델이나 실험을 통해 측정된 값으로 교체 필요
-    Ix = 0.029125     # Roll 축(X축) 관성 모멘트
-    Iy = 0.029125     # Pitch 축(Y축) 관성 모멘트
-    Iz = 0.055225     # Yaw 축(Z축) 관성 모멘트
+    Ix = 7.46     # Roll 축(X축) 관성 모멘트, octoH Ix = 7.46, iris Ix = 0.029125
+    Iy = 1.53     # Pitch 축(Y축) 관성 모멘트, octoH Iy = 1.53, iris Iy = 0.029125
+    Iz = 8.89     # Yaw 축(Z축) 관성 모멘트, octoH Iz = 8.89, iris Iz = 0.055225
 
     # --- 2. 심볼릭 변수 정의 (Symbolic Variables) ---
     # CasADi의 심볼릭 변수를 사용하여 수식 기반 최적화 문제를 정의합니다.
@@ -235,7 +235,7 @@ def main():
 
     # --- 2. 시간 및 구간 설정 (Discretization) ---
     # ============================================================
-    Tf = 0.5  # 예측 시간 (Prediction Horizon) [sec]
+    Tf = 1  # 예측 시간 (Prediction Horizon) [sec]
               # 너무 짧으면 근시안적 제어, 너무 길면 계산 부담 증가
     N = 20    # 예측 구간 수 (Number of shooting nodes)
               # 높을수록 정확하지만 계산량 증가 (일반적으로 10~50)

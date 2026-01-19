@@ -1,16 +1,16 @@
 pub_debug: true
 enable_preview: true
 enable_thrust_model: false
-hover_thrust: 0.7071216589212418
-# hover_thrust: 1.0
+hover_thrust: 0.505 # iris hover thrust = 0.7071216589212418, octoH hover thrust = 0.505
 tau_phi: 0.1636866016901952
 tau_theta: 0.1550701376527727
 tau_psi: 0.8407344898411532
 
-max_thrust: 20.0
-max_phi: 0.7853981633974483  # 45도 (math.pi/4)
-max_theta: 0.7853981633974483  # 45도 (math.pi/4)
-
+max_thrust: 20.0  # 여기는 a_z 이기 때문에 20 가능
+# max_phi: 0.7853981633974483  # 45도 (math.pi/4)
+max_phi: 0.523599               # Roll 각 최대값 (±30°)
+# max_theta: 0.7853981633974483  # 45도 (math.pi/4)
+max_theta: 0.523599             # Pitch 각 최대값 (±30°)
 
 diag_cost_x:
   - 1.0
@@ -22,9 +22,9 @@ diag_cost_x:
   - 1.0
   - 1.0
 diag_cost_u:
-  - 20.0
-  - 1000.0
-  - 1000.0
+  - 20.0      # iris 20, octoH 20.0
+  - 2000.0    # quad 일때는 1000 / octo 일때는 2000
+  - 2000.0    # quad 일때는 1000 / octo 일때는 2000
 diag_cost_xn:
   - 100.0
   - 100.0

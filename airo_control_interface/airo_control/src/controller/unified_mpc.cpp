@@ -285,6 +285,7 @@ mavros_msgs::ActuatorControl UNIFIED_MPC::solve(
         ROS_INFO_THROTTLE(5.0, "[Unified MPC] Current Limits: Thrust=%.2f N, Torque=[%.2f, %.2f, %.2f] Nm, Angle=[%.2f, %.2f] rad",
                           param.max_thrust, param.max_torque_x, param.max_torque_y, param.max_torque_z,
                           param.max_phi, param.max_theta);
+        ROS_INFO_THROTTLE(1.0, "[Unified MPC] roll torque = %f, pitch torque = %f, yaw torque = %f", acados_out.u0[0], acados_out.u0[1], acados_out.u0[2]);
     }
 
     return actuator_cmd;

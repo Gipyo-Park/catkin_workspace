@@ -7,25 +7,23 @@
 pub_debug: true                # 디버그 메시지 발행 (/airo_control/unified_mpc/debug)
 enable_preview: true           # 궤적 시퀀스 추적 모드 활성화
 enable_thrust_model: false     # 비선형 추력 모델 사용 (배터리 전압 보상)
-mass: 1.5
+mass: 20                     # 드론 질량 [kg], octoH 20kg, iris 1.5kg
 
 # --- 기준 추력 값 ---
 # 호버링 추력 (정규화 값 0~1)
 # 계산식: hover_thrust = (m * g) / T_max
 # 예시: 1.5kg 드론, T_max = 20.78N → hover_thrust ≈ 0.707
-hover_thrust: 0.7071216589212418
-# tau_phi: 0.1636866016901952
-# tau_theta: 0.1550701376527727
-# tau_psi: 0.8407344898411532
+hover_thrust: 0.505  # iris hover thrust = 0.7071216589212418, octoH hover thrust = 0.505
+
 
 # --- 물리적 한계 (Constraints) ---
 # 추력 한계 [N]
-max_thrust: 20.0               # 최대 추력 (모터 4개 총합)
+max_thrust: 768.0               # 최대 추력 (모터 4개 총합), iris 20N, octoH  425.75^2 * 0.00053 * 8= 768N
 
 # 토크 한계 [Nm]
-max_torque_x: 2.0              # Roll 토크 최대값
-max_torque_y: 2.0              # Pitch 토크 최대값
-max_torque_z: 2.0              # Yaw 토크 최대값 (일반적으로 작음)
+max_torque_x: 2.0              # Roll 토크 최대값, octoH 106.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
+max_torque_y: 2.0              # Pitch 토크 최대값, octoH 208.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
+max_torque_z: 2.0              # Yaw 토크 최대값 , octoH 8.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
 
 # 자세 한계 [rad]
 # max_phi: 0.7853981633974483    # Roll 각 최대값 (±45도 = π/4)
@@ -44,9 +42,9 @@ max_theta: 0.523599             # Pitch 각 최대값 (±30°)
 # Q_mat: 상태 가중치 (Running Cost, k=0~N-1)
 # [x, y, z, vx, vy, vz, phi, theta, psi, p, q, r]
 diag_cost_x:
-  - 100.0    # x  (North 위치)
-  - 100.0    # y  (East 위치)
-  - 100.0    # z  (고도) - 높이 유지 중요
+  - 100.0    # x  (North 위치) iris 100, octoH 100
+  - 100.0    # y  (East 위치)  iris 100, octoH 100
+  - 100.0    # z  (고도) - 높이 유지 중요  iris 100, octoH 100
   - 1.0     # vx (North 속도)
   - 1.0     # vy (East 속도)
   - 1.0     # vz (상승 속도)
@@ -60,7 +58,7 @@ diag_cost_x:
 # R_mat: 제어 입력 가중치 (Running Cost, k=0~N-1)
 # [Thrust, tau_x, tau_y, tau_z]
 diag_cost_u:
-  - 100.0     # Thrust (추력) - 작을수록 공격적 제어, 1000은 돼야할듯
+  - 0.1     # Thrust (추력) - 작을수록 공격적 제어, iris 100, octoH 0.1
   - 1000.0     # tau_x (Roll 토크) 1000은 돼야할듯
   - 1000.0     # tau_y (Pitch 토크) 1000은 돼야할듯
   - 1000.0     # tau_z (Yaw 토크) 1000은 돼야할듯

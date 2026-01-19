@@ -198,6 +198,8 @@ mavros_msgs::AttitudeTarget POSITION_XY_MPC::solve(
     if (param.pub_debug)
     {
         pub_debug();
+        ROS_INFO_THROTTLE(5.0, "[Position XY MPC] Current Control input Limits: [ roll angle (rad) = %.2f, pitch angle (rad) = %.2f]", param.max_phi, param.max_theta);
+        ROS_INFO_THROTTLE(1.0, "[Position XY MPC] roll angle (rad) = %f, pitch angle (rad) = %f, yaw angle (rad) = %f", acados_out.u0[0], acados_out.u0[1], ref_euler.z());
     }
 
     return attitude_target;

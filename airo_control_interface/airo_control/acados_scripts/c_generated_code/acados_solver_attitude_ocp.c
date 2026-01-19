@@ -511,8 +511,8 @@ void attitude_ocp_acados_create_5_set_nlp_in(attitude_ocp_solver_capsule* capsul
     double* lbu = lubu;
     double* ubu = lubu + NBU;
     
-    lbu[0] = -5;
-    ubu[0] = 5;
+    lbu[0] = -0.7853981633974483;
+    ubu[0] = 0.7853981633974483;
     lbu[1] = -0.7853981633974483;
     ubu[1] = 0.7853981633974483;
     lbu[2] = -0.7853981633974483;

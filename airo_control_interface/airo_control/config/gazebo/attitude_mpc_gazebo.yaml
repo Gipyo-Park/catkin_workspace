@@ -1,22 +1,22 @@
 # 예상되는 내용:
 pub_debug: true
-max_torque_x: 5.0
-max_torque_y: 5.0
-max_torque_z: 5.0
+max_torque_x: 2.0   #octoH 106.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
+max_torque_y: 2.0   #octoH 208.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
+max_torque_z: 2.0   #octoH 8.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
 
 # costs
 diag_cost_x: # phi,theta,psi,p,q,r
-  - 1.0
-  - 1.0
-  - 1.0
+  - 100.0   # octoH 100, iris 1
+  - 100.0   # octoH 100, iris 1
+  - 100.0   # octoH 100, iris 1
   - 1.0
   - 1.0
   - 1.0
 
 diag_cost_u: # tau_x, tau_y, tau_z
-  - 100.0
-  - 100.0
-  - 100.0
+  - 100.0    # iris 100, octoH 100
+  - 100.0    # iris 100, octoH 100
+  - 100.0    # iris 100, octoH 100  
 
 diag_cost_xn:
   - 100.0

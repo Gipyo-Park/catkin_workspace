@@ -176,9 +176,9 @@ mavros_msgs::ActuatorControl ATTITUDE_MPC::solve(const geometry_msgs::PoseStampe
     // NEU로 계산되었으니깐 출력값도 NEU에 맞게 torque가 생성되었다.
     // 그래서 NEU 토크 명령을 NED 토크 명령으로 바꾸기 위해 -1을 곱했다
     mavros_msgs::ActuatorControl torque_cmd;
-    torque_cmd.controls[0] = acados_out.u0[ControlInputs::torque_x]; // roll torque τx
-    torque_cmd.controls[1] = -1 * acados_out.u0[ControlInputs::torque_y]; // pitch torque τy
-    torque_cmd.controls[2] = -1 * acados_out.u0[ControlInputs::torque_z]; // yaw torque τz
+    torque_cmd.controls[0] = acados_out.u0[ControlInputs::torque_x] / param.max_torque_x; // roll torque τx
+    torque_cmd.controls[1] = -1 * acados_out.u0[ControlInputs::torque_y] / param.max_torque_y; // pitch torque τy
+    torque_cmd.controls[2] = -1 * acados_out.u0[ControlInputs::torque_z] / param.max_torque_z; // yaw torque τz
     // 추력(controls[3])은 FSM에서 채워줄 것이므로 여기서는 설정하지 않습니다.
 
     // ========== 디버그 출력 ==========
@@ -186,6 +186,7 @@ mavros_msgs::ActuatorControl ATTITUDE_MPC::solve(const geometry_msgs::PoseStampe
     {
         pub_debug();
         ROS_INFO_THROTTLE(5.0, "[Attitude MPC] Current Torque Limits: [%.2f, %.2f, %.2f]", param.max_torque_x, param.max_torque_y, param.max_torque_z);
+        ROS_INFO_THROTTLE(1.0, "[Attitude MPC] roll torque = %f, pitch torque = %f, yaw torque = %f", acados_out.u0[0], acados_out.u0[1], acados_out.u0[2]);
     }
 
 

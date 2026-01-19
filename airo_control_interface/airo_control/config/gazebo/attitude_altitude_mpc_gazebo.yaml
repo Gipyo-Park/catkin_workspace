@@ -7,19 +7,19 @@
 pub_debug: true                # 디버그 메시지 발행 여부
 
 # --- 드론 물리 파라미터 ---
-mass: 1.5                      # 드론 질량 [kg]
+mass: 20                      # 드론 질량 [kg], octoH 20kg, iris 1.5kg
 enable_thrust_model: false
-hover_thrust: 0.7071216589212418
+hover_thrust: 0.505  # iris hover thrust = 0.7071216589212418, octoH hover thrust = 0.505
 
 # --- 제어 입력 한계 (Constraints) ---
 # 추력 한계 [N]
 min_thrust: 0.0                # 최소 추력
-max_thrust: 20.0               # 최대 추력 (약 1.7g)
+max_thrust: 768.0               # 최대 추력, iris 20N, octoH  425.75^2 * 0.00053 * 8= 768N
 
 # 토크 한계 [Nm]
-max_torque_x: 2.0              # Roll 토크 최대값
-max_torque_y: 2.0              # Pitch 토크 최대값
-max_torque_z: 2.0              # Yaw 토크 최대값
+max_torque_x: 2.0              # Roll 토크 최대값   octoH 106.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
+max_torque_y: 2.0              # Pitch 토크 최대값  octoH 208.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
+max_torque_z: 2.0              # Yaw 토크 최대값    octoH 8.0Nm 이지만 2로해도 되는데? 왜지?, iris 2.0Nm
 
 # 자세 한계 [rad]
 # max_phi: 0.7853981633974483    # Roll 각 최대값 (±45°)
@@ -41,29 +41,29 @@ max_theta: 0.523599             # Pitch 각 최대값 (±30°)
 diag_cost_x:
   - 100.0   # φ  (Roll 각) - 자세 안정성 최우선
   - 100.0   # θ  (Pitch 각)
-  - 1.0    # ψ  (Yaw 각)
+  - 50.0    # ψ  (Yaw 각)
   - 1.0     # p  (Roll rate)
   - 1.0     # q  (Pitch rate)
   - 1.0     # r  (Yaw rate)
-  - 1.0   # z  (고도) - 고도 유지 매우 중요
+  - 100.0   # z  (고도) - 고도 유지 매우 중요
   - 1.0    # vz (상승 속도)
 
 # R: 제어 입력 가중치 (Running Cost, k=0~N-1)
 # [T, τx, τy, τz]
 diag_cost_u:
-  - 10.0    # Thrust (추력)
-  - 1000.0   # τx (Roll 토크)
-  - 1000.0   # τy (Pitch 토크)
-  - 1000.0   # τz (Yaw 토크)
+  - 0.1    # Thrust (추력), iris 10, octoH 0.1
+  - 100.0   # τx (Roll 토크), iris 1000, octoH 100
+  - 100.0   # τy (Pitch 토크), iris 1000, octoH 100
+  - 100.0   # τz (Yaw 토크), iris 1000, octoH 100
 
 # P: 종단 가중치 (Terminal Cost, k=N)
 # [φ, θ, ψ, p, q, r, z, vz]
 diag_cost_xn:
   - 100.0   # φ
   - 100.0   # θ
-  - 100.0   # ψ
-  - 100.0    # p
-  - 100.0    # q
-  - 100.0    # r
+  - 50.0   # ψ
+  - 1.0    # p
+  - 1.0    # q
+  - 1.0    # r
   - 100.0   # z  (최종 고도 정확도 매우 중요)
-  - 100.0    # vz
+  - 1.0    # vz
