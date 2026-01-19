@@ -3,11 +3,11 @@ pose_topic: /mavros/local_position/pose
 twist_topic: /mavros/local_position/velocity_local
 
 # FSM Parameters
-# controller_type: mpc
+controller_type: mpc
 # controller_type: backstepping
 # controller_type: slidingmode
 # controller_type: unified_mpc           # 경우 1: 통합 제어기 (12상태 단일 MPC)
-controller_type: cascaded_mpc_v2       # 경우 3: Position XY + Attitude+Altitude MPC
+# controller_type: cascaded_mpc_v2       # 경우 3: Position XY + Attitude+Altitude MPC
 use_attitude_controller: true # true: 위치+자세 제어기 (경우 2), false: 위치 제어기만
 enable_logging: true
 fsm_frequency: 300  # use_attitude_controller가 true일 때는 200이상 적용하면 좋을듯? 안해도 노상관

@@ -74,7 +74,7 @@ int unified_ocp_acados_sim_create(unified_ocp_sim_solver_capsule * capsule)
     bool tmp_bool;
 
     
-    double Tsim = 0.025;
+    double Tsim = 0.05;
 
     
     // explicit ode

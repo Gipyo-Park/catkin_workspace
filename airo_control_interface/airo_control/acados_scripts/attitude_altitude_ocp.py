@@ -24,11 +24,11 @@ def export_attitude_altitude_model() -> AcadosModel:
     # NOTE: 이 값들은 Acados 코드 생성에만 사용됨
     # 런타임에 다른 값을 사용하려면 파라미터로 전달해야 함
     # 현재는 고정값으로 사용 (YAML과 일치시켜야 함)
-    m = 1.5           # 질량 [kg] - YAML: hover_thrust / g 로 계산
+    m = 20           # 질량 [kg] - YAML: hover_thrust / g 로 계산, octoH 20kg, iris 1.5kg
     g = 9.80665       # 중력 가속도 [m/s^2]
-    Ix = 0.029125     # Roll 관성 모멘트 [kg*m^2] (Iris 드론 기준)
-    Iy = 0.029125     # Pitch 관성 모멘트
-    Iz = 0.055225     # Yaw 관성 모멘트
+    Ix = 7.46     # Roll 관성 모멘트 [kg*m^2] (Iris 드론 기준), octoH Ix = 7.46, iris Ix = 0.029125
+    Iy = 1.53     # Pitch 관성 모멘트, octoH Iy = 1.53, iris Iy = 0.029125
+    Iz = 8.89     # Yaw 관성 모멘트, octoH Iz = 8.89, iris Iz = 0.055225
 
     # --- 2. 심볼릭 변수 정의 ---
     # 상태 변수 (8개)

@@ -220,6 +220,7 @@ mavros_msgs::AttitudeTarget MPC::solve(const geometry_msgs::PoseStamped& current
     if (param.pub_debug){
         pub_debug();
         ROS_INFO_THROTTLE(5.0, "[Position MPC] Current Control input Limits: [%.2f, %.2f, %.2f]", param.max_thrust, param.max_phi, param.max_theta);
+        ROS_INFO_THROTTLE(1.0, "[Position MPC] roll angle (rad) = %f, pitch angle (rad) = %f, yaw angle (rad) = %f", acados_out.u0[1], acados_out.u0[2], ref_euler.z());
     }
 
     return attitude_target;

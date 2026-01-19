@@ -13,7 +13,7 @@ enable_preview: true           # 궤적 시퀀스 추적 모드 활성화
 # 값이 작을수록 빠른 응답, 클수록 느린 응답
 tau_phi: 0.1636866016901952    # Roll 시정수 [s]
 tau_theta: 0.1550701376527727  # Pitch 시정수 [s]
-tau_psi: 0.8407344898411532    # Yaw 시정수 [s] (yaw 예측용)
+tau_psi: 0.8407344898411532    # Yaw 시정수 [s] (yaw 예측용)d
 
 # --- 제어 입력 한계 (Constraints) ---
 # max_phi: 0.7853981633974483    # Roll 명령 최대값 [rad] (±45°)
@@ -33,8 +33,8 @@ max_theta: 0.523599             # Pitch 각 최대값 (±30°)
 # Q: 상태 가중치 (Running Cost, k=0~N-1)
 # [x, y, vx, vy, φ, θ]
 diag_cost_x:
-  - 1.0    # x  (North 위치)
-  - 1.0    # y  (East 위치)
+  - 100.0    # x  (North 위치)
+  - 100.0    # y  (East 위치)
   - 1.0    # vx (North 속도)
   - 1.0    # vy (East 속도)
   - 1.0    # φ  (Roll 각)
@@ -43,8 +43,8 @@ diag_cost_x:
 # R: 제어 입력 가중치 (Running Cost, k=0~N-1)
 # [φ_cmd, θ_cmd]
 diag_cost_u:
-  - 1000.0  # φ_cmd (Roll 명령)
-  - 1000.0  # θ_cmd (Pitch 명령)
+  - 2000.0  # φ_cmd (Roll 명령)   # quad 일때는 1000 / octo 일때는 2000
+  - 2000.0  # θ_cmd (Pitch 명령)  # quad 일때는 1000 / octo 일때는 2000
 
 # P: 종단 가중치 (Terminal Cost, k=N)
 # [x, y, vx, vy, φ, θ]
