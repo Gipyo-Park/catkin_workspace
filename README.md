@@ -1,103 +1,103 @@
 # ROS Catkin Workspace
 
-ROS 1 (Noetic) packages of the PX4 octocopter SILS testbed: the MAVROS plugin
-that carries motor-failure commands to PX4, the MPC position controller, the
-PX4 thrust/torque bridge for MATLAB/Simulink, and the wind test publishers.
+PX4 옥토콥터 SILS 테스트베드의 ROS 1 (Noetic) package 모음입니다. 고장 명령을
+PX4로 전달하는 MAVROS plugin, MPC position controller, MATLAB/Simulink용 PX4
+thrust/torque bridge, wind 테스트용 publisher가 들어 있습니다.
 
-This repository is included as a submodule of
-[`px4-ros-simulation-testbed`](https://github.com/Gipyo-Park/px4-ros-simulation-testbed).
-See [`docs/sils.md`](https://github.com/Gipyo-Park/px4-ros-simulation-testbed/blob/main/docs/sils.md)
-there for the full data flow.
+이 저장소는
+[`px4-ros-simulation-testbed`](https://github.com/Gipyo-Park/px4-ros-simulation-testbed)
+의 submodule입니다. 전체 data flow는 그 저장소의
+[`docs/sils.md`](https://github.com/Gipyo-Park/px4-ros-simulation-testbed/blob/main/docs/sils.md)
+를 참고하세요.
 
-## Package Map
+## Package 구성 (Package Map)
 
-| Package | Role | Status |
+| Package | 역할 | 상태 |
 | --- | --- | --- |
-| `mavros/` | MAVLink–ROS bridge (MAVROS 1.18.0) with the `keyboard_command` failure-command plugin | Modified upstream |
-| `airo_control_interface/` | FSM-based outer-loop control interface; the **position MPC** used in the thesis, plus additional MPC variants | Modified upstream |
-| `px4_bridge_msgs/` | Thrust/torque setpoint messages and the MAVLink → ROS bridge script | Custom |
-| `my_wind_pkg/` | Simple wind-topic publishers for testing the Gazebo wind plugin | Custom (test only) |
+| `mavros/` | MAVLink–ROS bridge (MAVROS 1.18.0) + 고장 명령용 `keyboard_command` plugin | Upstream 수정 |
+| `airo_control_interface/` | FSM 기반 outer-loop control interface. 논문에서 사용한 **position MPC** 와 추가 MPC 변형 포함 | Upstream 수정 |
+| `px4_bridge_msgs/` | Thrust/torque setpoint message와 MAVLink → ROS bridge 스크립트 | 자체 개발 |
+| `my_wind_pkg/` | Gazebo wind plugin 확인용 간단한 wind topic publisher | 자체 개발 (테스트 전용) |
 | `gazebo_ros_pkgs/` | Gazebo Classic ROS integration (noetic-devel) | Upstream |
-| `mavlink/` | MAVLink definitions and generated headers used by MAVROS | Upstream |
+| `mavlink/` | MAVROS가 사용하는 MAVLink 정의와 생성된 header | Upstream |
 
-## Modified Integration
+## 수정한 부분 (Modified Integration)
 
-### MAVROS failure-command plugin
+### MAVROS 고장 명령 plugin
 
-`mavros/mavros_extras/src/plugins/keyboard_command.cpp` (registered in
-`mavros_plugins.xml`; message `mavros/mavros_msgs/msg/key_command.msg`) subscribes to:
+`mavros/mavros_extras/src/plugins/keyboard_command.cpp`
+(`mavros_plugins.xml` 에 등록, message는 `mavros/mavros_msgs/msg/key_command.msg`)가
+아래 topic을 subscribe합니다.
 
-| Topic | Type | Meaning |
+| Topic | Type | 의미 |
 | --- | --- | --- |
-| `/mavros/keyboard_command/failure_mode` | `std_msgs/Char` | Allocation mode, e.g. 101 (`e`) or 102 (`f`) |
-| `/mavros/keyboard_command/failure_number` | `std_msgs/Float32` | Failed motor 1–8; 0 clears the failure |
+| `/mavros/keyboard_command/failure_mode` | `std_msgs/Char` | Allocation mode, 예: 101 (`e`), 102 (`f`) |
+| `/mavros/keyboard_command/failure_number` | `std_msgs/Float32` | 고장 모터 번호 1–8, 0이면 고장 해제 |
 
-and forwards them to PX4 as a MAVLink `NAMED_VALUE_FLOAT` (name = mode character,
-value = motor number). PX4 turns this into the uORB topics that the modified
-control allocator reads. The meaning of each mode, including FTC on/off, is
-described in the testbed's
-[`docs/sils.md`](https://github.com/Gipyo-Park/px4-ros-simulation-testbed/blob/main/docs/sils.md#motor-fault-injection).
+받은 값은 MAVLink `NAMED_VALUE_FLOAT` (name = mode 문자, value = 모터 번호)로 PX4에
+전달됩니다. PX4는 이를 uORB topic으로 바꾸고, 수정된 control allocator가 읽습니다.
+FTC on/off를 포함한 각 mode의 의미는 테스트베드의
+[`docs/sils.md`](https://github.com/Gipyo-Park/px4-ros-simulation-testbed/blob/main/docs/sils.md#motor-fault-injection)
+에 정리되어 있습니다.
 
-Example (motor 1 failed, mode 101):
+예시 (mode 101, 1번 모터 고장):
 
 ```bash
 rostopic pub -1 /mavros/keyboard_command/failure_mode std_msgs/Char "data: 101"
 rostopic pub -1 /mavros/keyboard_command/failure_number std_msgs/Float32 "data: 1.0"
 ```
 
-`mavros_extras/CMakeLists.txt` includes the generated MAVLink headers from
-`${CMAKE_SOURCE_DIR}/src/mavlink/generated/include`, so the workspace must keep
-`mavlink/` at `src/mavlink`.
+`mavros_extras/CMakeLists.txt` 는 생성된 MAVLink header를
+`${CMAKE_SOURCE_DIR}/src/mavlink/generated/include` 에서 가져오므로, workspace에서
+`mavlink/` 가 `src/mavlink` 위치에 있어야 합니다.
 
 ### MPC position controller (`airo_control_interface`)
 
-Based on [HKPolyU-UAV/airo_control_interface](https://github.com/HKPolyU-UAV/airo_control_interface)
-and adapted to the Octo-H.
+[HKPolyU-UAV/airo_control_interface](https://github.com/HKPolyU-UAV/airo_control_interface)
+를 바탕으로 Octo-H에 맞게 수정했습니다.
 
-| File | Content |
+| 파일 | 내용 |
 | --- | --- |
-| `airo_control/config/gazebo/fsm_gazebo.yaml` | `controller_type` (`mpc`, `backstepping`, `slidingmode`, `unified_mpc`, `cascaded_mpc_v2`) and `use_attitude_controller` |
-| `airo_control/config/gazebo/mpc_gazebo.yaml` | MPC weights, hover thrust (0.505 for the Octo-H), attitude time constants, ±30° roll/pitch limits |
-| `airo_control/src/controller/mpc.cpp` | Position MPC (acados): states position, velocity, roll, pitch; inputs thrust, roll and pitch commands |
-| `airo_control/src/controller/attitude_mpc.cpp`, `unified_mpc*.cpp`, `position_xy_mpc.cpp`, `attitude_altitude_mpc.cpp` | Additional MPC variants added in this project (not used for the thesis results) |
-| `airo_control/acados_scripts/*.py` | acados OCP generators for the MPC variants |
-| `airo_control/launch/gazebo/fsm_gazebo.launch` | Launches the controller FSM for Gazebo |
+| `airo_control/config/gazebo/fsm_gazebo.yaml` | `controller_type` (`mpc`, `backstepping`, `slidingmode`, `unified_mpc`, `cascaded_mpc_v2`)과 `use_attitude_controller` |
+| `airo_control/config/gazebo/mpc_gazebo.yaml` | MPC weight, hover thrust (Octo-H 0.505), attitude time constant, roll/pitch 제한 ±30° |
+| `airo_control/src/controller/mpc.cpp` | Position MPC (acados). State: position, velocity, roll, pitch / Input: thrust, roll·pitch command |
+| `airo_control/src/controller/attitude_mpc.cpp`, `unified_mpc*.cpp`, `position_xy_mpc.cpp`, `attitude_altitude_mpc.cpp` | 이 프로젝트에서 추가한 MPC 변형 (논문 결과에는 사용하지 않음) |
+| `airo_control/acados_scripts/*.py` | MPC 변형별 acados OCP generator |
+| `airo_control/launch/gazebo/fsm_gazebo.launch` | Gazebo용 controller FSM 실행 |
 
-The thesis "MPC" configuration is `controller_type: mpc` with
-`use_attitude_controller: false`: the MPC sends collective thrust and roll/pitch
-setpoints (`mavros_msgs/AttitudeTarget`) to PX4, and PX4's own attitude
-controller and the modified control allocator do the rest. The "PID"
-configuration does not run this package; it uses PX4's internal position
-controller.
+논문의 "MPC" 설정은 `controller_type: mpc`, `use_attitude_controller: false` 입니다.
+MPC가 collective thrust와 roll/pitch setpoint (`mavros_msgs/AttitudeTarget`)를 PX4로
+보내고, 나머지는 PX4의 attitude controller와 수정된 control allocator가 처리합니다.
+"PID" 설정은 이 package를 실행하지 않고 PX4 내부 position controller를 사용합니다.
 
-The original package documentation is kept in
-[`airo_control_interface/README.md`](./airo_control_interface/README.md).
+원래 package 문서는
+[`airo_control_interface/README.md`](./airo_control_interface/README.md) 에 그대로 있습니다.
 
-## Custom Packages
+## 자체 개발 Package (Custom Packages)
 
 ### `px4_bridge_msgs`
 
-| Component | Purpose |
+| 구성 요소 | 용도 |
 | --- | --- |
-| `msg/ThrustSetpoint.msg`, `msg/TorqueSetpoint.msg` | Vehicle thrust/torque setpoint messages |
-| `scripts/mavlink_to_ros.py` | Reads the custom PX4 MAVLink streams from `udpin:127.0.0.1:14552` and publishes `/thrust_setpoint`, `/thrust_vector`, `/torque_setpoint`, `/torque_vector` |
+| `msg/ThrustSetpoint.msg`, `msg/TorqueSetpoint.msg` | 기체 thrust/torque setpoint message |
+| `scripts/mavlink_to_ros.py` | `udpin:127.0.0.1:14552` 에서 PX4 custom MAVLink stream을 읽어 `/thrust_setpoint`, `/thrust_vector`, `/torque_setpoint`, `/torque_vector` 로 publish |
 
-The UDP port is fed by MAVProxy, which splits the PX4 stream (14550) into
-14551 for QGroundControl and 14552 for this bridge. The `*_vector` topics
-(`geometry_msgs/Vector3`) are read by the Simulink evaluation model.
+UDP port는 MAVProxy가 채워 줍니다. MAVProxy는 PX4 stream(14550)을
+QGroundControl용 14551과 이 bridge용 14552로 나눕니다. `*_vector` topic
+(`geometry_msgs/Vector3`)은 Simulink 평가 model이 읽습니다.
 
 ### `my_wind_pkg`
 
-| Executable | Purpose |
+| Executable | 용도 |
 | --- | --- |
-| `ros_wind_gust_pub` | Publishes `/wind_gust_pub` |
-| `ros_wind_normal_distribution_pub` | Publishes the normal-distribution wind topics |
+| `ros_wind_gust_pub` | `/wind_gust_pub` publish |
+| `ros_wind_normal_distribution_pub` | Normal-distribution wind topic publish |
 
-Both nodes publish fixed zero values at 100 Hz and are only for checking the
-Gazebo wind plugin. In the SILS campaign the wind topics are published by the
-Simulink model, so do not run these nodes at the same time.
+두 node 모두 100 Hz로 고정된 0 값만 publish하며, Gazebo wind plugin 확인용입니다.
+SILS campaign에서는 Simulink model이 wind topic을 publish하므로, 이 node들을 동시에
+실행하지 마세요.
 
-## Communication Flow
+## 통신 흐름 (Communication Flow)
 
 ```mermaid
 flowchart LR
@@ -113,9 +113,9 @@ flowchart LR
     SL -- "wind topics" --> GZ["Gazebo wind plugin"]
 ```
 
-## Related Documentation
+## 관련 문서 (Related Documentation)
 
-- [Main testbed repository](https://github.com/Gipyo-Park/px4-ros-simulation-testbed)
+- [메인 테스트베드 저장소](https://github.com/Gipyo-Park/px4-ros-simulation-testbed)
 - [PX4 Autopilot](https://github.com/PX4/PX4-Autopilot)
 - [MAVROS](https://github.com/mavlink/mavros)
 - [MAVLink](https://github.com/mavlink/mavlink)
